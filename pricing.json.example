@@ -1,0 +1,67 @@
+{
+  "_comment": "Custom pricing configuration untuk override default pricing",
+  "_instructions": "Copy file ini ke pricing.json dan edit sesuai kebutuhan",
+  "_note": "Pricing dalam USD per 1K tokens",
+
+  "openai": {
+    "gpt-4o": {
+      "prompt": 0.005,
+      "completion": 0.015
+    },
+    "gpt-4o-mini": {
+      "prompt": 0.00015,
+      "completion": 0.0006
+    },
+    "gpt-4-turbo": {
+      "prompt": 0.01,
+      "completion": 0.03
+    },
+    "gpt-4": {
+      "prompt": 0.03,
+      "completion": 0.06
+    },
+    "gpt-3.5-turbo": {
+      "prompt": 0.0005,
+      "completion": 0.0015
+    }
+  },
+
+  "azure": {
+    "gpt-4": {
+      "prompt": 0.03,
+      "completion": 0.06
+    },
+    "gpt-4-32k": {
+      "prompt": 0.06,
+      "completion": 0.12
+    },
+    "gpt-4-turbo": {
+      "prompt": 0.01,
+      "completion": 0.03
+    },
+    "gpt-4o": {
+      "prompt": 0.005,
+      "completion": 0.015
+    },
+    "gpt-4o-mini": {
+      "prompt": 0.00015,
+      "completion": 0.0006
+    },
+    "gpt-35-turbo": {
+      "prompt": 0.0005,
+      "completion": 0.0015
+    },
+    "gpt-35-turbo-16k": {
+      "prompt": 0.003,
+      "completion": 0.004
+    }
+  },
+
+  "custom": {
+    "_comment": "Add your custom models here",
+    "my-custom-model": {
+      "prompt": 0.001,
+      "completion": 0.002
+    }
+  }
+}
