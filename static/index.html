@@ -209,6 +209,9 @@
                         <button onclick="refreshData()" class="px-3 py-1.5 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors text-xs font-medium">
                             Refresh
                         </button>
+                        <button onclick="logout()" class="px-3 py-1.5 bg-gray-600 text-white rounded-lg hover:bg-gray-700 transition-colors text-xs font-medium">
+                            Logout
+                        </button>
                     </div>
                 </div>
 
@@ -1440,6 +1443,18 @@
         function refreshData() {
             loadStats();
             loadLimiters();
+        }
+
+        async function logout() {
+            try {
+                await fetch('/api/auth/logout', {
+                    method: 'POST'
+                });
+                window.location.href = '/login';
+            } catch (error) {
+                console.error('Logout error:', error);
+                window.location.href = '/login';
+            }
         }
 
         // Search/filter limiters

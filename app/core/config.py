@@ -40,6 +40,12 @@ class Settings(BaseSettings):
     rate_limit_requests_per_day: int = 1000
     rate_limit_tokens_per_day: int = 2000000
 
+    # Authentication Configuration
+    admin_username: str = "admin"
+    admin_password: str = "changeme"
+    session_secret_key: str = "your-secret-key-change-in-production"
+    session_expire_minutes: int = 60
+
     model_config = {
         "env_file": ".env",
         "env_file_encoding": "utf-8",

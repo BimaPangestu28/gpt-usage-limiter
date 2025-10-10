@@ -5,12 +5,15 @@ Clean, production-ready proxy server untuk OpenAI API dengan rate limiting.
 """
 import json
 import logging
+from datetime import datetime, timedelta
 
 import httpx
 import uvicorn
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import Cookie, Depends, FastAPI, Form, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from itsdangerous import BadSignature, SignatureExpired, TimestampSigner
+from passlib.context import CryptContext
 
 # Application imports
 from app.core import settings
@@ -72,6 +75,127 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+# Startup event - seed initial data
+@app.on_event("startup")
+async def startup_event():
+    """Initialize application with seed data on startup."""
+    logger.info("🌱 Checking for seed data initialization...")
+
+    # Check if we already have limiters
+    existing_limiters = await storage.get_all_limiters()
+
+    if len(existing_limiters) == 0:
+        logger.info("📝 No limiters found. Creating demo limiters...")
+
+        # Create demo limiters
+        demo_limiters = [
+            {
+                "name": "Demo - Free Tier ($5/day)",
+                "budget_limit": 5.0,
+                "period_type": "day",
+                "base_url": "https://api.openai.com",
+                "description": "Free tier with $5 daily limit"
+            },
+            {
+                "name": "Demo - Pro Tier ($50/month)",
+                "budget_limit": 50.0,
+                "period_type": "month",
+                "base_url": "https://api.openai.com",
+                "description": "Pro tier with $50 monthly limit"
+            },
+            {
+                "name": "Demo - Testing ($1/hour)",
+                "budget_limit": 1.0,
+                "period_type": "hour",
+                "base_url": "https://api.openai.com",
+                "description": "Hourly limit for testing"
+            }
+        ]
+
+        for demo in demo_limiters:
+            try:
+                limiter_config = LimiterConfig(
+                    name=demo["name"],
+                    budget_limit=demo["budget_limit"],
+                    period_type=demo["period_type"],
+                    base_url=demo["base_url"],
+                    is_active=True,
+                )
+                created = await storage.create_limiter(limiter_config)
+                logger.info(f"✅ Created demo limiter: {created.name}")
+            except Exception as e:
+                logger.error(f"❌ Failed to create demo limiter {demo['name']}: {e}")
+    else:
+        logger.info(f"✅ Found {len(existing_limiters)} existing limiter(s). Skipping seed.")
+
+    logger.info("🎉 Startup initialization complete!")
+
+
+# Exception handler for authentication redirects
+@app.exception_handler(HTTPException)
+async def http_exception_handler(request: Request, exc: HTTPException):
+    """Handle HTTP exceptions, redirect to login for 401."""
+    if exc.status_code == 401 and request.url.path not in ["/login", "/api/auth/login"]:
+        if "application/json" not in request.headers.get("accept", ""):
+            return RedirectResponse(url="/login", status_code=302)
+
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"detail": exc.detail},
+    )
+
+
+# Authentication setup
+pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+signer = TimestampSigner(settings.session_secret_key)
+
+
+def verify_password(plain_password: str, hashed_password: str) -> bool:
+    """Verify password against hash."""
+    return pwd_context.verify(plain_password, hashed_password)
+
+
+def get_password_hash(password: str) -> str:
+    """Hash password."""
+    return pwd_context.hash(password)
+
+
+def create_session_token(username: str) -> str:
+    """Create signed session token."""
+    return signer.sign(username).decode()
+
+
+def verify_session_token(token: str, max_age: int = None) -> str | None:
+    """Verify and extract username from session token."""
+    try:
+        if max_age is None:
+            max_age = settings.session_expire_minutes * 60
+        username = signer.unsign(token, max_age=max_age).decode()
+        return username
+    except (BadSignature, SignatureExpired):
+        return None
+
+
+async def get_current_user(session: str | None = Cookie(default=None)) -> str:
+    """Dependency to get current authenticated user."""
+    if not session:
+        raise HTTPException(
+            status_code=401,
+            detail="Not authenticated",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    username = verify_session_token(session)
+    if not username:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid or expired session",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    return username
 
 
 # Utility functions
@@ -136,10 +260,53 @@ async def estimate_tokens(body: dict) -> int:
     return 0
 
 
+# Authentication Routes
+@app.get("/login", response_class=HTMLResponse)
+async def login_page(session: str | None = Cookie(default=None)):
+    """Serve login page."""
+    if session and verify_session_token(session):
+        return RedirectResponse(url="/", status_code=302)
+
+    try:
+        with open("static/login.html", "r", encoding="utf-8") as f:
+            return HTMLResponse(content=f.read())
+    except FileNotFoundError:
+        return HTMLResponse(content="<h1>Login page not found</h1>", status_code=404)
+
+
+@app.post("/api/auth/login")
+async def login(username: str = Form(...), password: str = Form(...)):
+    """Handle login request."""
+    if username != settings.admin_username or password != settings.admin_password:
+        raise HTTPException(status_code=401, detail="Invalid username or password")
+
+    session_token = create_session_token(username)
+
+    response = JSONResponse(content={"message": "Login successful"})
+    response.set_cookie(
+        key="session",
+        value=session_token,
+        httponly=True,
+        max_age=settings.session_expire_minutes * 60,
+        samesite="lax",
+    )
+
+    logger.info(f"User {username} logged in")
+    return response
+
+
+@app.post("/api/auth/logout")
+async def logout():
+    """Handle logout request."""
+    response = JSONResponse(content={"message": "Logout successful"})
+    response.delete_cookie("session")
+    return response
+
+
 # API Routes
 @app.get("/", response_class=HTMLResponse)
-async def serve_dashboard():
-    """Serve management UI dashboard."""
+async def serve_dashboard(current_user: str = Depends(get_current_user)):
+    """Serve management UI dashboard (protected)."""
     try:
         with open("static/index.html", "r", encoding="utf-8") as f:
             return HTMLResponse(content=f.read())
@@ -162,28 +329,28 @@ async def health_check():
 
 
 @app.get("/api/stats")
-async def get_all_stats():
-    """Get statistics untuk all users."""
+async def get_all_stats(current_user: str = Depends(get_current_user)):
+    """Get statistics untuk all users (protected)."""
     stats = await storage.get_all_stats()
     return {"stats": [stat.model_dump() for stat in stats]}
 
 
 @app.get("/api/stats/{user_id}")
-async def get_user_stats(user_id: str):
-    """Get statistics untuk specific user."""
+async def get_user_stats(user_id: str, current_user: str = Depends(get_current_user)):
+    """Get statistics untuk specific user (protected)."""
     stats = await storage.get_user_stats(user_id)
     return stats.model_dump()
 
 
 @app.get("/api/config")
-async def get_config():
-    """Get current rate limit configuration."""
+async def get_config(current_user: str = Depends(get_current_user)):
+    """Get current rate limit configuration (protected)."""
     return rate_limit_config.model_dump()
 
 
 @app.post("/api/config")
-async def update_config(config: RateLimitConfig):
-    """Update rate limit configuration."""
+async def update_config(config: RateLimitConfig, current_user: str = Depends(get_current_user)):
+    """Update rate limit configuration (protected)."""
     global rate_limit_config, rate_limiter
 
     rate_limit_config = config
@@ -197,8 +364,8 @@ async def update_config(config: RateLimitConfig):
 
 
 @app.post("/api/limiters")
-async def create_limiter(request: LimiterCreateRequest):
-    """Create new limiter dengan unique API key dan budget limit."""
+async def create_limiter(request: LimiterCreateRequest, current_user: str = Depends(get_current_user)):
+    """Create new limiter dengan unique API key dan budget limit (protected)."""
     try:
         limiter_config = LimiterConfig(
             name=request.name,
@@ -222,15 +389,15 @@ async def create_limiter(request: LimiterCreateRequest):
 
 
 @app.get("/api/limiters")
-async def get_all_limiters():
-    """Get all limiter configurations."""
+async def get_all_limiters(current_user: str = Depends(get_current_user)):
+    """Get all limiter configurations (protected)."""
     limiters = await storage.get_all_limiters()
     return {"limiters": [limiter.model_dump() for limiter in limiters]}
 
 
 @app.get("/api/limiters/{limiter_id}")
-async def get_limiter(limiter_id: str):
-    """Get specific limiter configuration by ID."""
+async def get_limiter(limiter_id: str, current_user: str = Depends(get_current_user)):
+    """Get specific limiter configuration by ID (protected)."""
     limiter = await storage.get_limiter_by_id(limiter_id)
 
     if not limiter:
@@ -240,8 +407,8 @@ async def get_limiter(limiter_id: str):
 
 
 @app.put("/api/limiters/{limiter_id}")
-async def update_limiter(limiter_id: str, request: LimiterUpdateRequest):
-    """Update limiter configuration."""
+async def update_limiter(limiter_id: str, request: LimiterUpdateRequest, current_user: str = Depends(get_current_user)):
+    """Update limiter configuration (protected)."""
     # Build updates dict from request
     updates = {}
     if request.name is not None:
@@ -266,8 +433,8 @@ async def update_limiter(limiter_id: str, request: LimiterUpdateRequest):
 
 
 @app.delete("/api/limiters/{limiter_id}")
-async def delete_limiter(limiter_id: str):
-    """Delete limiter configuration."""
+async def delete_limiter(limiter_id: str, current_user: str = Depends(get_current_user)):
+    """Delete limiter configuration (protected)."""
     deleted = await storage.delete_limiter(limiter_id)
 
     if not deleted:
@@ -278,8 +445,8 @@ async def delete_limiter(limiter_id: str):
 
 
 @app.get("/api/limiters/{limiter_id}/stats")
-async def get_limiter_stats(limiter_id: str):
-    """Get usage statistics untuk specific limiter."""
+async def get_limiter_stats(limiter_id: str, current_user: str = Depends(get_current_user)):
+    """Get usage statistics untuk specific limiter (protected)."""
     limiter = await storage.get_limiter_by_id(limiter_id)
 
     if not limiter:
