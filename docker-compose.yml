@@ -1,33 +1,44 @@
 version: '3.8'
 
 services:
-  app:
+  backend:
     build:
-      context: .
+      context: ./backend
       dockerfile: Dockerfile
-    container_name: gpt-usage-limiter
-    restart: unless-stopped
+    container_name: gpt-limiter-backend
     ports:
       - "8000:8000"
-    volumes:
-      - ./data:/app/data
     environment:
       - HOST=0.0.0.0
       - PORT=8000
-      - PYTHONUNBUFFERED=1
+      - DATABASE_URL=sqlite:/app/data/usage_data.db
+      - JWT_SECRET=${JWT_SECRET:-your-secret-key-change-in-production}
+      - JWT_EXPIRE_HOURS=${JWT_EXPIRE_HOURS:-24}
+      - ADMIN_USERNAME=${ADMIN_USERNAME:-admin}
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD:-changeme}
+      - OPENAI_API_BASE_URL=${OPENAI_API_BASE_URL:-https://api.openai.com}
+    volumes:
+      - backend-data:/app/data
+    restart: unless-stopped
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      test: ["CMD-SHELL", "curl -f http://localhost:8000/health || exit 1"]
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 5s
-    networks:
-      - gpt-limiter-network
+      start_period: 40s
 
-networks:
-  gpt-limiter-network:
-    driver: bridge
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: gpt-limiter-frontend
+    ports:
+      - "3000:3000"
+    environment:
+      - NEXT_PUBLIC_API_URL=http://backend:8000
+    depends_on:
+      - backend
+    restart: unless-stopped
 
 volumes:
-  data:
-    driver: local
+  backend-data:
