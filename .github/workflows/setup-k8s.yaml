@@ -1,0 +1,87 @@
+name: Initial Kubernetes Setup
+
+on:
+  workflow_dispatch:
+
+jobs:
+  setup:
+    name: Setup Kubernetes Resources
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up kubectl
+        uses: azure/setup-kubectl@v3
+        with:
+          version: 'latest'
+
+      - name: Configure kubectl
+        run: |
+          mkdir -p $HOME/.kube
+          echo "${{ secrets.KUBECONFIG }}" | base64 -d > $HOME/.kube/config
+          chmod 600 $HOME/.kube/config
+
+      - name: Verify kubectl connection
+        run: kubectl cluster-info
+
+      - name: Create namespace
+        run: kubectl apply -f k8s/namespace.yaml
+
+      - name: Create ConfigMap
+        run: kubectl apply -f k8s/configmap.yaml
+
+      - name: Create Secret
+        run: |
+          # Create or update secret with values from GitHub Secrets
+          kubectl create secret generic gpt-usage-limiter-secret \
+            --from-literal=JWT_SECRET="${{ secrets.JWT_SECRET }}" \
+            --from-literal=ADMIN_PASSWORD="${{ secrets.ADMIN_PASSWORD }}" \
+            --namespace=gpt-usage-limiter \
+            --dry-run=client -o yaml | kubectl apply -f -
+
+      - name: Create PVC
+        run: kubectl apply -f k8s/pvc.yaml
+
+      - name: Deploy Backend
+        run: |
+          # Update image name in deployment
+          sed -i 's|ghcr.io/YOUR_USERNAME|ghcr.io/${{ github.repository_owner }}|g' k8s/backend-deployment.yaml
+          kubectl apply -f k8s/backend-deployment.yaml
+
+      - name: Deploy Backend Service
+        run: kubectl apply -f k8s/backend-service.yaml
+
+      - name: Deploy Frontend
+        run: |
+          # Update image name in deployment
+          sed -i 's|ghcr.io/YOUR_USERNAME|ghcr.io/${{ github.repository_owner }}|g' k8s/frontend-deployment.yaml
+          kubectl apply -f k8s/frontend-deployment.yaml
+
+      - name: Deploy Frontend Service
+        run: kubectl apply -f k8s/frontend-service.yaml
+
+      - name: Deploy Ingress
+        run: kubectl apply -f k8s/ingress.yaml
+
+      - name: Wait for deployments
+        run: |
+          kubectl rollout status deployment/gpt-usage-limiter-backend -n gpt-usage-limiter --timeout=5m
+          kubectl rollout status deployment/gpt-usage-limiter-frontend -n gpt-usage-limiter --timeout=5m
+
+      - name: Show deployment status
+        run: |
+          echo "Deployments:"
+          kubectl get deployments -n gpt-usage-limiter
+          echo ""
+          echo "Pods:"
+          kubectl get pods -n gpt-usage-limiter
+          echo ""
+          echo "Services:"
+          kubectl get svc -n gpt-usage-limiter
+          echo ""
+          echo "Ingress:"
+          kubectl get ingress -n gpt-usage-limiter
+          echo ""
+          echo "PVC:"
+          kubectl get pvc -n gpt-usage-limiter

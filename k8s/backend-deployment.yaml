@@ -1,0 +1,102 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gpt-usage-limiter-backend
+  namespace: gpt-usage-limiter
+  labels:
+    app: gpt-usage-limiter
+    component: backend
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: gpt-usage-limiter
+      component: backend
+  template:
+    metadata:
+      labels:
+        app: gpt-usage-limiter
+        component: backend
+    spec:
+      containers:
+      - name: backend
+        image: ghcr.io/YOUR_USERNAME/gpt-usage-limiter-backend:latest
+        imagePullPolicy: Always
+        ports:
+        - containerPort: 8000
+          name: http
+          protocol: TCP
+        env:
+        - name: HOST
+          valueFrom:
+            configMapKeyRef:
+              name: gpt-usage-limiter-config
+              key: HOST
+        - name: PORT
+          valueFrom:
+            configMapKeyRef:
+              name: gpt-usage-limiter-config
+              key: PORT
+        - name: DATABASE_URL
+          valueFrom:
+            configMapKeyRef:
+              name: gpt-usage-limiter-config
+              key: DATABASE_URL
+        - name: JWT_EXPIRE_HOURS
+          valueFrom:
+            configMapKeyRef:
+              name: gpt-usage-limiter-config
+              key: JWT_EXPIRE_HOURS
+        - name: ADMIN_USERNAME
+          valueFrom:
+            configMapKeyRef:
+              name: gpt-usage-limiter-config
+              key: ADMIN_USERNAME
+        - name: OPENAI_API_BASE_URL
+          valueFrom:
+            configMapKeyRef:
+              name: gpt-usage-limiter-config
+              key: OPENAI_API_BASE_URL
+        - name: JWT_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: gpt-usage-limiter-secret
+              key: JWT_SECRET
+        - name: ADMIN_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: gpt-usage-limiter-secret
+              key: ADMIN_PASSWORD
+        volumeMounts:
+        - name: data
+          mountPath: /app/data
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "100m"
+          limits:
+            memory: "512Mi"
+            cpu: "500m"
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8000
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8000
+          initialDelaySeconds: 10
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 3
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: gpt-usage-limiter-data
+      # Uncomment if using private registry
+      # imagePullSecrets:
+      # - name: ghcr-secret

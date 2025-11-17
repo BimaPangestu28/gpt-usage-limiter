@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: gpt-usage-limiter
+  labels:
+    name: gpt-usage-limiter
+    app: gpt-usage-limiter

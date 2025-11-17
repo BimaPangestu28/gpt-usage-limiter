@@ -1,0 +1,18 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: gpt-usage-limiter-frontend
+  namespace: gpt-usage-limiter
+  labels:
+    app: gpt-usage-limiter
+    component: frontend
+spec:
+  type: ClusterIP
+  ports:
+  - port: 80
+    targetPort: 3000
+    protocol: TCP
+    name: http
+  selector:
+    app: gpt-usage-limiter
+    component: frontend
