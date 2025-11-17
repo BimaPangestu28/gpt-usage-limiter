@@ -1,0 +1,66 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gpt-usage-limiter-frontend
+  namespace: gpt-usage-limiter
+  labels:
+    app: gpt-usage-limiter
+    component: frontend
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: gpt-usage-limiter
+      component: frontend
+  template:
+    metadata:
+      labels:
+        app: gpt-usage-limiter
+        component: frontend
+    spec:
+      containers:
+      - name: frontend
+        image: ghcr.io/YOUR_USERNAME/gpt-usage-limiter-frontend:latest
+        imagePullPolicy: Always
+        ports:
+        - containerPort: 3000
+          name: http
+          protocol: TCP
+        env:
+        - name: NEXT_PUBLIC_API_URL
+          valueFrom:
+            configMapKeyRef:
+              name: gpt-usage-limiter-config
+              key: NEXT_PUBLIC_API_URL
+        - name: NODE_ENV
+          value: "production"
+        - name: PORT
+          value: "3000"
+        - name: HOSTNAME
+          value: "0.0.0.0"
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "100m"
+          limits:
+            memory: "512Mi"
+            cpu: "500m"
+        livenessProbe:
+          httpGet:
+            path: /
+            port: 3000
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 3
+        readinessProbe:
+          httpGet:
+            path: /
+            port: 3000
+          initialDelaySeconds: 10
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 3
+      # Uncomment if using private registry
+      # imagePullSecrets:
+      # - name: ghcr-secret

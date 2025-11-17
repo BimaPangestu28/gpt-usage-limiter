@@ -1,0 +1,18 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gpt-usage-limiter-config
+  namespace: gpt-usage-limiter
+  labels:
+    app: gpt-usage-limiter
+data:
+  # Backend configuration
+  HOST: "0.0.0.0"
+  PORT: "8000"
+  DATABASE_URL: "sqlite:/app/data/usage_data.db"
+  JWT_EXPIRE_HOURS: "24"
+  ADMIN_USERNAME: "admin"
+  OPENAI_API_BASE_URL: "https://api.openai.com"
+
+  # Frontend configuration
+  NEXT_PUBLIC_API_URL: "http://gpt-usage-limiter-backend:8000"
