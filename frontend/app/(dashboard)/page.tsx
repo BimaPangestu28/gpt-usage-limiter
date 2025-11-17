@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Switch } from "@/components/ui/switch";
 import {
   Card,
   CardContent,
@@ -28,8 +30,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { useToast } from "@/components/ui/use-toast";
 import { limitersAPI, Limiter, LimiterStats } from "@/lib/api";
-import { Plus, Copy, Trash2, Edit, BarChart, Power } from "lucide-react";
+import { Plus, Copy, Trash2, BarChart, CheckCircle2 } from "lucide-react";
 
 export default function DashboardPage() {
   const [limiters, setLimiters] = useState<Limiter[]>([]);
@@ -44,6 +47,7 @@ export default function DashboardPage() {
     period_type: "day",
     base_url: "https://api.openai.com",
   });
+  const { toast } = useToast();
 
   useEffect(() => {
     loadLimiters();
@@ -54,7 +58,11 @@ export default function DashboardPage() {
       const data = await limitersAPI.list();
       setLimiters(data);
     } catch (error) {
-      console.error("Failed to load limiters:", error);
+      toast({
+        title: "Error",
+        description: "Failed to load limiters",
+        variant: "destructive",
+      });
     } finally {
       setLoading(false);
     }
@@ -76,18 +84,33 @@ export default function DashboardPage() {
         base_url: "https://api.openai.com",
       });
       loadLimiters();
+      toast({
+        title: "Success",
+        description: "Limiter created successfully",
+      });
     } catch (error) {
-      console.error("Failed to create limiter:", error);
+      toast({
+        title: "Error",
+        description: "Failed to create limiter",
+        variant: "destructive",
+      });
     }
   };
 
-  const handleDelete = async (id: string) => {
-    if (!confirm("Are you sure you want to delete this limiter?")) return;
+  const handleDelete = async (id: string, name: string) => {
     try {
       await limitersAPI.delete(id);
       loadLimiters();
+      toast({
+        title: "Success",
+        description: `Limiter "${name}" deleted successfully`,
+      });
     } catch (error) {
-      console.error("Failed to delete limiter:", error);
+      toast({
+        title: "Error",
+        description: "Failed to delete limiter",
+        variant: "destructive",
+      });
     }
   };
 
@@ -95,8 +118,16 @@ export default function DashboardPage() {
     try {
       await limitersAPI.update(limiter.id, { is_active: !limiter.is_active });
       loadLimiters();
+      toast({
+        title: "Success",
+        description: `Limiter ${limiter.is_active ? "deactivated" : "activated"}`,
+      });
     } catch (error) {
-      console.error("Failed to toggle limiter:", error);
+      toast({
+        title: "Error",
+        description: "Failed to toggle limiter",
+        variant: "destructive",
+      });
     }
   };
 
@@ -107,26 +138,37 @@ export default function DashboardPage() {
       setLimiterStats(stats);
       setStatsDialogOpen(true);
     } catch (error) {
-      console.error("Failed to load stats:", error);
+      toast({
+        title: "Error",
+        description: "Failed to load statistics",
+        variant: "destructive",
+      });
     }
   };
 
   const copyEndpoint = (limiterCode: string) => {
     const endpoint = `${window.location.origin}/v1/${limiterCode}`;
     navigator.clipboard.writeText(endpoint);
-    alert("Endpoint copied to clipboard!");
+    toast({
+      title: "Copied!",
+      description: "Endpoint copied to clipboard",
+    });
   };
 
   if (loading) {
-    return <div className="p-6">Loading...</div>;
+    return (
+      <div className="p-6 flex items-center justify-center min-h-[400px]">
+        <div className="text-lg text-muted-foreground">Loading limiters...</div>
+      </div>
+    );
   }
 
   return (
     <div className="p-6 space-y-6">
       <div className="flex justify-between items-center">
         <div>
-          <h2 className="text-3xl font-bold">Budget Limiters</h2>
-          <p className="text-gray-500 mt-1">
+          <h2 className="text-3xl font-bold tracking-tight">Budget Limiters</h2>
+          <p className="text-muted-foreground mt-1">
             Manage your OpenAI API budget limiters
           </p>
         </div>
@@ -137,15 +179,15 @@ export default function DashboardPage() {
               Create Limiter
             </Button>
           </DialogTrigger>
-          <DialogContent>
+          <DialogContent className="sm:max-w-[500px]">
             <DialogHeader>
               <DialogTitle>Create New Limiter</DialogTitle>
               <DialogDescription>
                 Set up a new budget limiter for your API usage
               </DialogDescription>
             </DialogHeader>
-            <div className="space-y-4">
-              <div>
+            <div className="space-y-4 py-4">
+              <div className="space-y-2">
                 <Label htmlFor="name">Name</Label>
                 <Input
                   id="name"
@@ -156,7 +198,7 @@ export default function DashboardPage() {
                   }
                 />
               </div>
-              <div>
+              <div className="space-y-2">
                 <Label htmlFor="budget">Budget Limit ($)</Label>
                 <Input
                   id="budget"
@@ -169,7 +211,7 @@ export default function DashboardPage() {
                   }
                 />
               </div>
-              <div>
+              <div className="space-y-2">
                 <Label htmlFor="period">Period</Label>
                 <Select
                   value={formData.period_type}
@@ -177,7 +219,7 @@ export default function DashboardPage() {
                     setFormData({ ...formData, period_type: value })
                   }
                 >
-                  <SelectTrigger>
+                  <SelectTrigger id="period">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -190,7 +232,7 @@ export default function DashboardPage() {
                   </SelectContent>
                 </Select>
               </div>
-              <div>
+              <div className="space-y-2">
                 <Label htmlFor="base_url">Base URL</Label>
                 <Input
                   id="base_url"
@@ -214,52 +256,52 @@ export default function DashboardPage() {
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {limiters.map((limiter) => (
-          <Card key={limiter.id}>
+          <Card key={limiter.id} className="relative">
             <CardHeader>
               <div className="flex justify-between items-start">
                 <div className="flex-1">
-                  <CardTitle className="text-lg">{limiter.name}</CardTitle>
-                  <CardDescription className="mt-1">
+                  <CardTitle className="text-lg flex items-center gap-2">
+                    {limiter.name}
+                  </CardTitle>
+                  <CardDescription className="mt-1.5">
                     ${limiter.budget_limit.toFixed(2)} / {limiter.period_type}
                   </CardDescription>
                 </div>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => handleToggle(limiter)}
-                  className={limiter.is_active ? "text-green-600" : "text-gray-400"}
-                >
-                  <Power className="h-4 w-4" />
-                </Button>
+                <div className="flex items-center gap-2">
+                  <Badge variant={limiter.is_active ? "success" : "secondary"}>
+                    {limiter.is_active ? "Active" : "Inactive"}
+                  </Badge>
+                </div>
               </div>
             </CardHeader>
-            <CardContent>
-              <div className="space-y-2 text-sm">
-                <div>
-                  <span className="font-medium">Endpoint:</span>
-                  <div className="flex items-center gap-2 mt-1">
-                    <code className="text-xs bg-gray-100 dark:bg-gray-800 p-1 rounded flex-1 truncate">
-                      /v1/{limiter.limiter_code}
-                    </code>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => copyEndpoint(limiter.limiter_code)}
-                    >
-                      <Copy className="h-3 w-3" />
-                    </Button>
-                  </div>
-                </div>
-                <div>
-                  <span className="font-medium">Status: </span>
-                  <span
-                    className={
-                      limiter.is_active ? "text-green-600" : "text-gray-400"
-                    }
+            <CardContent className="space-y-3">
+              <div className="space-y-2">
+                <Label className="text-xs text-muted-foreground">
+                  Proxy Endpoint
+                </Label>
+                <div className="flex items-center gap-2">
+                  <code className="text-xs bg-muted p-2 rounded flex-1 truncate block">
+                    /v1/{limiter.limiter_code}
+                  </code>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => copyEndpoint(limiter.limiter_code)}
                   >
-                    {limiter.is_active ? "Active" : "Inactive"}
-                  </span>
+                    <Copy className="h-3.5 w-3.5" />
+                  </Button>
                 </div>
+              </div>
+
+              <div className="flex items-center justify-between pt-2">
+                <Label htmlFor={`switch-${limiter.id}`} className="text-sm">
+                  Status
+                </Label>
+                <Switch
+                  id={`switch-${limiter.id}`}
+                  checked={limiter.is_active}
+                  onCheckedChange={() => handleToggle(limiter)}
+                />
               </div>
             </CardContent>
             <CardFooter className="flex gap-2">
@@ -270,12 +312,12 @@ export default function DashboardPage() {
                 onClick={() => showStats(limiter)}
               >
                 <BarChart className="mr-2 h-4 w-4" />
-                Stats
+                View Stats
               </Button>
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => handleDelete(limiter.id)}
+                onClick={() => handleDelete(limiter.id, limiter.name)}
               >
                 <Trash2 className="h-4 w-4" />
               </Button>
@@ -287,58 +329,98 @@ export default function DashboardPage() {
       {limiters.length === 0 && (
         <Card>
           <CardContent className="flex flex-col items-center justify-center py-12">
-            <p className="text-gray-500 mb-4">No limiters created yet</p>
-            <Button onClick={() => setDialogOpen(true)}>
-              <Plus className="mr-2 h-4 w-4" />
-              Create Your First Limiter
-            </Button>
+            <div className="text-center space-y-4">
+              <div className="text-4xl">📊</div>
+              <div>
+                <p className="text-lg font-semibold">No limiters created yet</p>
+                <p className="text-sm text-muted-foreground mt-1">
+                  Get started by creating your first budget limiter
+                </p>
+              </div>
+              <Button onClick={() => setDialogOpen(true)}>
+                <Plus className="mr-2 h-4 w-4" />
+                Create Your First Limiter
+              </Button>
+            </div>
           </CardContent>
         </Card>
       )}
 
       <Dialog open={statsDialogOpen} onOpenChange={setStatsDialogOpen}>
-        <DialogContent>
+        <DialogContent className="sm:max-w-[500px]">
           <DialogHeader>
-            <DialogTitle>{selectedLimiter?.name} - Statistics</DialogTitle>
-            <DialogDescription>Current usage and budget information</DialogDescription>
+            <DialogTitle className="flex items-center gap-2">
+              <BarChart className="h-5 w-5" />
+              {selectedLimiter?.name}
+            </DialogTitle>
+            <DialogDescription>
+              Current usage and budget information
+            </DialogDescription>
           </DialogHeader>
           {limiterStats && (
-            <div className="space-y-4">
+            <div className="space-y-6 py-4">
               <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <p className="text-sm text-gray-500">Current Spend</p>
-                  <p className="text-2xl font-bold">
-                    ${limiterStats.current_spend.toFixed(2)}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-sm text-gray-500">Budget Limit</p>
-                  <p className="text-2xl font-bold">
-                    ${limiterStats.budget_limit.toFixed(2)}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-sm text-gray-500">Remaining</p>
-                  <p className="text-2xl font-bold text-green-600">
-                    ${limiterStats.remaining_budget.toFixed(2)}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-sm text-gray-500">Usage</p>
-                  <p className="text-2xl font-bold">
-                    {limiterStats.usage_percentage.toFixed(1)}%
-                  </p>
-                </div>
+                <Card>
+                  <CardHeader className="pb-3">
+                    <CardDescription className="text-xs">
+                      Current Spend
+                    </CardDescription>
+                    <CardTitle className="text-2xl">
+                      ${limiterStats.current_spend.toFixed(2)}
+                    </CardTitle>
+                  </CardHeader>
+                </Card>
+                <Card>
+                  <CardHeader className="pb-3">
+                    <CardDescription className="text-xs">
+                      Budget Limit
+                    </CardDescription>
+                    <CardTitle className="text-2xl">
+                      ${limiterStats.budget_limit.toFixed(2)}
+                    </CardTitle>
+                  </CardHeader>
+                </Card>
+                <Card>
+                  <CardHeader className="pb-3">
+                    <CardDescription className="text-xs">
+                      Remaining
+                    </CardDescription>
+                    <CardTitle className="text-2xl text-green-600">
+                      ${limiterStats.remaining_budget.toFixed(2)}
+                    </CardTitle>
+                  </CardHeader>
+                </Card>
+                <Card>
+                  <CardHeader className="pb-3">
+                    <CardDescription className="text-xs">Usage</CardDescription>
+                    <CardTitle className="text-2xl">
+                      {limiterStats.usage_percentage.toFixed(1)}%
+                    </CardTitle>
+                  </CardHeader>
+                </Card>
               </div>
-              <div>
-                <p className="text-sm text-gray-500">Total Requests</p>
-                <p className="text-xl font-semibold">{limiterStats.total_requests}</p>
-              </div>
-              <div className="w-full bg-gray-200 rounded-full h-2.5">
-                <div
-                  className="bg-blue-600 h-2.5 rounded-full"
-                  style={{ width: `${Math.min(limiterStats.usage_percentage, 100)}%` }}
-                ></div>
+
+              <div className="space-y-2">
+                <div className="flex justify-between text-sm">
+                  <span className="text-muted-foreground">Total Requests</span>
+                  <span className="font-semibold">
+                    {limiterStats.total_requests.toLocaleString()}
+                  </span>
+                </div>
+                <div className="w-full bg-secondary rounded-full h-3 overflow-hidden">
+                  <div
+                    className={`h-full transition-all ${
+                      limiterStats.usage_percentage >= 90
+                        ? "bg-red-500"
+                        : limiterStats.usage_percentage >= 70
+                        ? "bg-yellow-500"
+                        : "bg-green-500"
+                    }`}
+                    style={{
+                      width: `${Math.min(limiterStats.usage_percentage, 100)}%`,
+                    }}
+                  />
+                </div>
               </div>
             </div>
           )}
